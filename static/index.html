@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Платформа учёта расходов и бюджетов</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 960px; margin: 20px auto; padding: 0 15px; background: #f8f9fa; color: #222; }
+        h1 { display: flex; justify-content: space-between; align-items: center; }
+        .swagger-btn { font-size: 14px; background: #0d6efd; color: white; padding: 8px 14px; text-decoration: none; border-radius: 6px; }
+        .card { background: white; padding: 16px; margin-bottom: 16px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        input, select, button { padding: 8px; margin: 4px 0; border: 1px solid #ccc; border-radius: 4px; }
+        button { background: #198754; color: white; border: none; cursor: pointer; font-weight: bold; }
+        button:hover { background: #157347; }
+        .del-btn { background: #dc3545; padding: 4px 8px; font-size: 12px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid #dee2e6; padding: 8px; text-align: left; }
+        th { background: #e9ecef; }
+        .alert { color: #dc3545; font-weight: bold; }
+        .ok { color: #198754; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>💰 Учёт расходов и бюджетов <a href="/docs" class="swagger-btn">Открыть Swagger API</a></h1>
+
+    <div class="grid">
+        <div class="card">
+            <h3>1. Новый пользователь</h3>
+            <input id="uName" placeholder="Имя">
+            <input id="uEmail" placeholder="Email">
+            <button onclick="createUser()">Создать</button>
+        </div>
+
+        <div class="card">
+            <h3>2. Новый счёт / кошелёк</h3>
+            <select id="accUser"></select>
+            <input id="accName" placeholder="Название (Карта, Наличные)">
+            <input id="accBal" type="number" value="10000" placeholder="Баланс">
+            <button onclick="createAccount()">Добавить счёт</button>
+        </div>
+
+        <div class="card">
+            <h3>3. Новая категория</h3>
+            <select id="catUser"></select>
+            <input id="catName" placeholder="Название (Еда, Зарплата)">
+            <select id="catType">
+                <option value="expense">Расход (expense)</option>
+                <option value="income">Доход (income)</option>
+            </select>
+            <button onclick="createCategory()">Создать категорию</button>
+        </div>
+
+        <div class="card">
+            <h3>4. Месячный лимит бюджета</h3>
+            <select id="budCat"></select>
+            <input id="budMonth" value="2026-12" placeholder="YYYY-MM">
+            <input id="budLimit" type="number" value="15000" placeholder="Лимит (руб.)">
+            <button onclick="createBudget()">Установить лимит</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>5. Провести транзакцию</h3>
+        <select id="txAcc"></select>
+        <select id="txCat"></select>
+        <select id="txType">
+            <option value="expense">Расход</option>
+            <option value="income">Доход</option>
+        </select>
+        <input id="txAmount" type="number" placeholder="Сумма">
+        <input id="txDesc" placeholder="Комментарий">
+        <button onclick="createTx()">Добавить операцию</button>
+    </div>
+
+    <div class="card">
+        <h3>📊 Сводная аналитика и контроль лимитов</h3>
+        <select id="anUser"></select>
+        <input id="anMonth" value="2026-12">
+        <button onclick="loadAnalytics()">Показать отчёт</button>
+        <div id="analyticsResult" style="margin-top: 10px;"></div>
+    </div>
+
+    <div class="card">
+        <h3>Счета пользователя</h3>
+        <table><thead><tr><th>ID</th><th>Название</th><th>Баланс</th></tr></thead><tbody id="accTable"></tbody></table>
+    </div>
+
+    <div class="card">
+        <h3>История операций</h3>
+        <table><thead><tr><th>ID</th><th>Тип</th><th>Сумма</th><th>Комментарий</th><th>Действие</th></tr></thead><tbody id="txTable"></tbody></table>
+    </div>
+
+    <script>
+        async function api(url, method = 'GET', body = null) {
+            const opts = { method, headers: { 'Content-Type': 'application/json' } };
+            if (body) opts.body = JSON.stringify(body);
+            const res = await fetch(url, opts);
+            if (!res.ok) {
+                const err = await res.json();
+                alert('Ошибка (' + res.status + '): ' + JSON.stringify(err.detail));
+                throw new Error(err.detail);
+            }
+            return res.status === 204 ? null : res.json();
+        }
+
+        async function refreshAll() {
+            const users = await api('/users');
+            const accounts = await api('/accounts');
+            const categories = await api('/categories');
+            const txs = await api('/transactions');
+
+            const userOpts = users.map(u => `<option value="${u.id}">${u.name} (${u.email})</option>`).join('');
+            ['accUser', 'catUser', 'anUser'].forEach(id => document.getElementById(id).innerHTML = userOpts);
+
+            document.getElementById('txAcc').innerHTML = accounts.map(a => `<option value="${a.id}">${a.name} (${a.balance} ₽)</option>`).join('');
+            document.getElementById('txCat').innerHTML = categories.map(c => `<option value="${c.id}">${c.name} [${c.type}]</option>`).join('');
+            document.getElementById('budCat').innerHTML = categories.filter(c => c.type === 'expense').map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+
+            document.getElementById('accTable').innerHTML = accounts.map(a => `<tr><td>${a.id}</td><td>${a.name}</td><td><b>${a.balance} ₽</b></td></tr>`).join('');
+            document.getElementById('txTable').innerHTML = txs.map(t => `<tr><td>${t.id}</td><td>${t.type}</td><td>${t.amount} ₽</td><td>${t.description || ''}</td><td><button class="del-btn" onclick="delTx(${t.id})">Удалить</button></td></tr>`).join('');
+        }
+
+        async function createUser() {
+            await api('/users', 'POST', { name: uName.value, email: uEmail.value });
+            refreshAll();
+        }
+        async function createAccount() {
+            await api('/accounts', 'POST', { user_id: +accUser.value, name: accName.value, balance: +accBal.value });
+            refreshAll();
+        }
+        async function createCategory() {
+            await api('/categories', 'POST', { user_id: +catUser.value, name: catName.value, type: catType.value });
+            refreshAll();
+        }
+        async function createBudget() {
+            await api('/budgets', 'POST', { category_id: +budCat.value, month: budMonth.value, limit_amount: +budLimit.value });
+            alert('Бюджетный лимит установлен!');
+        }
+        async function createTx() {
+            await api('/transactions', 'POST', { account_id: +txAcc.value, category_id: +txCat.value, type: txType.value, amount: +txAmount.value, description: txDesc.value });
+            refreshAll();
+        }
+        async function delTx(id) {
+            await api('/transactions/' + id, 'DELETE');
+            refreshAll();
+        }
+        async function loadAnalytics() {
+            const data = await api(`/analytics/summary?user_id=${anUser.value}&month=${anMonth.value}`);
+            let html = `<p>Доходы: <b>${data.total_income} ₽</b> | Расходы: <b>${data.total_expense} ₽</b> | Итог: <b>${data.net_balance_change} ₽</b></p>`;
+            html += data.budgets_status.map(b => `<div>Категория <b>${b.category_name}</b>: потрачено ${b.spent_amount} из ${b.limit_amount} ₽ — ${b.is_exceeded ? `<span class="alert">ПЕРЕРАСХОД на ${b.overspending} ₽!</span>` : `<span class="ok">Остаток: ${b.remaining_amount} ₽</span>`}</div>`).join('');
+            document.getElementById('analyticsResult').innerHTML = html;
+        }
+
+        refreshAll();
+    </script>
+</body>
+</html>
